@@ -10,50 +10,57 @@
 
   /* ---------- Database Operations (Direct Supabase Tables) ---------- */
   var DB = {
-    // 1. Ambil Ringkasan Statistik Beranda
+    // 1. Ambil Ringkasan Statistik Beranda (via RPC aman dengan fallback)
     getStats: function () {
       if (!supa) {
         return Promise.reject(new Error("Supabase client not loaded"));
       }
-      return Promise.all([
-        Promise.resolve(supa.from("participants").select("id")),
-        Promise.resolve(supa.from("commitments").select("id")),
-        Promise.resolve(supa.from("ratings").select("rating, deviceId"))
-      ]).then(function (results) {
-        var partData = (results[0] && !results[0].error && results[0].data) || [];
-        var commData = (results[1] && !results[1].error && results[1].data) || [];
-        var ratings = (results[2] && !results[2].error && results[2].data) || [];
+      return Promise.resolve(supa.rpc("get_public_stats")).then(function (rpcRes) {
+        if (rpcRes && !rpcRes.error && rpcRes.data) {
+          return rpcRes.data;
+        }
+        return Promise.all([
+          Promise.resolve(supa.from("participants").select("id")),
+          Promise.resolve(supa.from("commitments").select("id")),
+          Promise.resolve(supa.from("ratings").select("rating, deviceId"))
+        ]).then(function (results) {
+          var partData = (results[0] && !results[0].error && results[0].data) || [];
+          var commData = (results[1] && !results[1].error && results[1].data) || [];
+          var ratings = (results[2] && !results[2].error && results[2].data) || [];
 
-        // Hitung rating unik berdasarkan deviceId
-        var allRatingsMap = {};
-        ratings.forEach(function (x) {
-          if (x.deviceId) allRatingsMap[x.deviceId] = x.rating;
+          // Hitung rating unik berdasarkan deviceId
+          var allRatingsMap = {};
+          ratings.forEach(function (x) {
+            if (x.deviceId) allRatingsMap[x.deviceId] = x.rating;
+          });
+          var ratingVals = Object.values(allRatingsMap);
+          var avg = ratingVals.length
+            ? (ratingVals.reduce(function (s, v) { return s + (v || 0); }, 0) / ratingVals.length).toFixed(1) + "/5"
+            : "-";
+
+          return {
+            totalParticipants: partData.length,
+            totalCommitments: commData.length,
+            avgSatisfaction: avg
+          };
         });
-        var ratingVals = Object.values(allRatingsMap);
-        var avg = ratingVals.length
-          ? (ratingVals.reduce(function (s, v) { return s + (v || 0); }, 0) / ratingVals.length).toFixed(1) + "/5"
-          : "-";
-
-        return {
-          totalParticipants: partData.length,
-          totalCommitments: commData.length,
-          avgSatisfaction: avg
-        };
       });
     },
 
-    // 2. Simpan Data Peserta (Hasil Tes)
+    // 2. Simpan Data Peserta (Hasil Tes + Analisis)
     saveParticipant: function (p) {
       if (!supa) return Promise.reject(new Error("Supabase client not loaded"));
+      var computedAnalysis = p.analysis || generateAnalysis(p.answers || []);
       var doc = {
         id: p.id,
         name: p.name,
         instance: p.school || p.instance || "",
         answers: p.answers,
+        analysis: computedAnalysis,
         deviceId: p.deviceId,
         createdAt: p.timestamp || p.createdAt || new Date().toISOString()
       };
-      return Promise.resolve(supa.from("participants").upsert(doc)).then(function (res) {
+      return Promise.resolve(supa.from("participants").insert(doc)).then(function (res) {
         if (res.error) throw res.error;
         return res.data;
       });
@@ -264,7 +271,7 @@
       }).join("") + "</div></div></div></nav>";
   }
 
-  /* ---------- Analysis (port of Dashboard.generateAnalysis) ---------- */
+  /* ---------- Analysis (uses all 5 questionnaire items) ---------- */
   function generateAnalysis(answers) {
     function A(i) {
       var f = answers.filter(function (a) {
@@ -272,25 +279,43 @@
       })[0];
       return f ? f.answer : "";
     }
-    var screenTime = A(0), activity = A(1), impact = A(3);
-    var key = "mindful", risk = "low";
-    if ((screenTime === "> 3 jam" || screenTime === "2-3 jam") && impact === "negatif") { key = "procrastination"; risk = "high"; }
-    else if (activity === "hiburan" && (screenTime === "1-2 jam" || screenTime === "2-3 jam")) { key = "distraction"; risk = "medium"; }
-    else if (activity === "edukasi" && (screenTime === "< 1 jam" || screenTime === "1-2 jam")) { key = "strategic"; risk = "low"; }
-    var focus = impact === "positif" ? 8 : impact === "negatif" ? 3 : 6;
-    var stScore = screenTime === "< 1 jam" ? 3 : screenTime === "1-2 jam" ? 5 : screenTime === "2-3 jam" ? 7 : 9;
-    var impuls = activity === "hiburan" ? 7 : activity === "edukasi" ? 3 : 5;
-    var selfC = risk === "low" ? 8 : risk === "medium" ? 5 : 3;
-    var aware = impact === "positif" ? 7 : 5;
-    var d = (screenTime === "< 1 jam" ? 5 : screenTime === "1-2 jam" ? 15 : screenTime === "2-3 jam" ? 30 : 40) +
-      (activity === "edukasi" ? 5 : activity === "hiburan" ? 30 : 15) +
-      (impact === "positif" ? 5 : impact === "negatif" ? 30 : 15);
-    function clamp(v) {
-      return Math.min(99, Math.max(2, v));
+    function clamp(v, min, max) {
+      return Math.min(max, Math.max(min, Math.round(v)));
     }
-    var pos = clamp((activity === "edukasi" ? 70 : activity === "hiburan" ? 15 : 40) + (impact === "positif" ? 20 : impact === "negatif" ? -10 : 0));
-    var dis = clamp((screenTime === "< 1 jam" ? 10 : screenTime === "1-2 jam" ? 30 : screenTime === "2-3 jam" ? 60 : 85) + (activity === "hiburan" ? 10 : activity === "edukasi" ? -15 : 0));
-    var mot = clamp((impact === "positif" ? 85 : impact === "negatif" ? 35 : 55) + (activity === "edukasi" ? 10 : -5) + (screenTime === "< 1 jam" ? 5 : screenTime === "> 3 jam" ? -10 : 0));
+    var freqMap = { "tidak-pernah": 1, "jarang": 2, "kadang": 3, "sering": 4, "sangat-sering": 5 };
+    var agreeMap = { "sangat-tidak-setuju": 1, "tidak-setuju": 2, "setuju": 3, "sangat-setuju": 4 };
+
+    var screenTime = A(0), activity = A(1), patterns = A(2) || {}, impact = A(3), selfEval = A(4) || {};
+    var eduFreq = freqMap[patterns[0]] || 3;
+    var bingeFreq = freqMap[patterns[1]] || 3;
+    var studyDiscipline = agreeMap[selfEval[0]] || 2.5;
+    var notifControl = agreeMap[selfEval[1]] || 2.5;
+
+    var key = "mindful", risk = "low";
+    if (((screenTime === "> 3 jam" || screenTime === "2-3 jam") && impact === "negatif") || (impact === "negatif" && studyDiscipline <= 2 && bingeFreq >= 4)) {
+      key = "procrastination"; risk = "high";
+    } else if ((activity === "hiburan" && screenTime !== "< 1 jam") || (bingeFreq >= 4 && notifControl <= 2)) {
+      key = "distraction"; risk = "medium";
+    } else if ((activity === "edukasi" && (screenTime === "< 1 jam" || screenTime === "1-2 jam")) || (eduFreq >= 4 && studyDiscipline >= 3 && impact === "positif")) {
+      key = "strategic"; risk = "low";
+    }
+
+    var focus = clamp((impact === "positif" ? 7 : impact === "negatif" ? 3 : 5) + (studyDiscipline - 2.5) * 1.2 - (bingeFreq - 3) * 0.5, 1, 10);
+    var stScore = screenTime === "< 1 jam" ? 3 : screenTime === "1-2 jam" ? 5 : screenTime === "2-3 jam" ? 7 : 9;
+    var impuls = clamp((activity === "hiburan" ? 6 : activity === "edukasi" ? 3 : 5) + (bingeFreq - 3) * 1.0 - (notifControl - 2.5) * 0.8, 1, 10);
+    var selfC = clamp(notifControl * 2 + (studyDiscipline - 2.5) * 0.8, 1, 10);
+    var aware = clamp((impact === "positif" ? 6 : 4) + (eduFreq - 3) * 0.6 + (notifControl - 2.5) * 0.8, 1, 10);
+
+    var d = clamp(
+      (screenTime === "< 1 jam" ? 5 : screenTime === "1-2 jam" ? 15 : screenTime === "2-3 jam" ? 30 : 40) +
+      (activity === "edukasi" ? 5 : activity === "hiburan" ? 30 : 15) +
+      (impact === "positif" ? 5 : impact === "negatif" ? 30 : 15) +
+      (bingeFreq - 3) * 4 - (notifControl - 2.5) * 6,
+      2, 99
+    );
+    var pos = clamp((activity === "edukasi" ? 70 : activity === "hiburan" ? 15 : 40) + (impact === "positif" ? 20 : impact === "negatif" ? -10 : 0) + (eduFreq - 3) * 6, 2, 99);
+    var dis = clamp((screenTime === "< 1 jam" ? 10 : screenTime === "1-2 jam" ? 30 : screenTime === "2-3 jam" ? 60 : 85) + (activity === "hiburan" ? 10 : activity === "edukasi" ? -15 : 0) + (bingeFreq - 3) * 5 - (notifControl - 2.5) * 6, 2, 99);
+    var mot = clamp((impact === "positif" ? 80 : impact === "negatif" ? 35 : 55) + (activity === "edukasi" ? 10 : -5) + (screenTime === "< 1 jam" ? 5 : screenTime === "> 3 jam" ? -10 : 0) + (studyDiscipline - 2.5) * 10 + (eduFreq - 3) * 4, 2, 99);
     var s;
     if (d > 70) {
       s = ["A", "E", "K", "D"];
@@ -1279,6 +1304,53 @@
     };
   };
 
+  /* Admin Auth Gate (Supabase Auth) */
+  function requireAdminAuth(onAuthed) {
+    if (!supa || !supa.auth) {
+      mount('<div class="page"><div class="container w-2xl py-16 center"><div class="card shadow" style="padding:32px"><h2 style="font-size:22px;font-weight:700;margin-bottom:12px">Admin Unavailable</h2><p class="muted" style="margin-bottom:24px">Supabase client is required for researcher authentication.</p><a class="btn btn-primary" href="' + appUrl("/") + '">Back to Home</a></div></div></div>');
+      return;
+    }
+    supa.auth.getSession().then(function (res) {
+      if (res && res.data && res.data.session) {
+        onAuthed();
+        return;
+      }
+      mount('<div class="form-bg"><div class="container w-2xl py-16"><div class="card shadow fade" style="padding:32px;max-width:440px;margin:0 auto;background:rgba(255,255,255,.97)">' +
+        '<div class="center mb-6"><div class="icon-box bg-p10" style="width:56px;height:56px;border-radius:50%;margin:0 auto 16px">' + ic("users", "xl") + '</div>' +
+        '<h1 style="font-size:24px;font-weight:700;margin-bottom:6px">Researcher Login</h1>' +
+        '<p class="muted" style="font-size:14px">Sign in with your Supabase researcher account to access participant data.</p></div>' +
+        '<form id="admin-login-form">' +
+        '<div class="field"><label>Email</label><input class="input" id="admin-email" type="email" required placeholder="researcher@example.com"/></div>' +
+        '<div class="field"><label>Password</label><input class="input" id="admin-pass" type="password" required placeholder="••••••••"/></div>' +
+        '<p id="admin-err" style="color:#dc2626;font-size:13px;margin-bottom:12px;display:none"></p>' +
+        '<button class="btn btn-primary" id="admin-login-btn" style="width:100%;padding:14px">Sign In</button>' +
+        '</form><div class="center" style="margin-top:16px"><a class="muted" href="' + appUrl("/") + '" style="font-size:13px">← Back to Home</a></div></div></div></div>');
+
+      $("#admin-login-form").onsubmit = function (e) {
+        e.preventDefault();
+        var btn = $("#admin-login-btn"), errEl = $("#admin-err");
+        btn.disabled = true;
+        errEl.style.display = "none";
+        supa.auth.signInWithPassword({
+          email: $("#admin-email").value.trim(),
+          password: $("#admin-pass").value
+        }).then(function (authRes) {
+          if (authRes.error) {
+            errEl.textContent = authRes.error.message || "Login failed";
+            errEl.style.display = "block";
+            btn.disabled = false;
+            return;
+          }
+          onAuthed();
+        }).catch(function (err) {
+          errEl.textContent = (err && err.message) || "Login failed";
+          errEl.style.display = "block";
+          btn.disabled = false;
+        });
+      };
+    });
+  }
+
   /* Admin */
   function Admin() {
     var parts = [], coms = [], tab = "participants", q = "", loading = false;
@@ -1385,8 +1457,17 @@
         }).join("") + "</div>" : '<div class="empty"><h3 style="font-size:20px;font-weight:600">No Commitments Yet</h3></div>';
       }
 
-      mount('<div class="page"><div class="container py-8"><div class="row between mb-8" style="flex-wrap:wrap;gap:16px"><div class="row" style="gap:16px"><a class="btn btn-outline" href="' + appUrl("/") + '" style="padding:8px 14px">' + ic("back") + '</a><div><h1 style="font-size:28px;font-weight:700">Admin Dashboard</h1><p class="muted" style="font-size:14px;opacity:.85">Participant Archive System</p></div></div><div class="row" style="gap:12px"><span class="pill">' + ic("folder") + parts.length + ' Files</span><span class="live"><i></i>Live</span></div></div>' +
+      mount('<div class="page"><div class="container py-8"><div class="row between mb-8" style="flex-wrap:wrap;gap:16px"><div class="row" style="gap:16px"><a class="btn btn-outline" href="' + appUrl("/") + '" style="padding:8px 14px">' + ic("back") + '</a><div><h1 style="font-size:28px;font-weight:700">Admin Dashboard</h1><p class="muted" style="font-size:14px;opacity:.85">Participant Archive System</p></div></div><div class="row" style="gap:12px"><span class="pill">' + ic("folder") + parts.length + ' Files</span><span class="live"><i></i>Live</span><button class="btn btn-outline" id="admin-logout" style="padding:8px 14px;font-size:13px">Sign Out</button></div></div>' +
         '<div class="tabs"><button class="tab ' + (tab === "participants" ? "on" : "") + '" data-tab="participants">' + ic("users") + "Participants (" + parts.length + ')</button><button class="tab ' + (tab === "commitments" ? "on" : "") + '" data-tab="commitments">' + ic("msg") + "Commitments (" + coms.length + ")</button></div>" + body + "</div></div>");
+
+      var logoutBtn = $("#admin-logout");
+      if (logoutBtn && supa && supa.auth) {
+        logoutBtn.onclick = function () {
+          supa.auth.signOut().then(function () {
+            route();
+          });
+        };
+      }
 
       document.querySelectorAll("[data-tab]").forEach(function (b) {
         b.onclick = function () {
@@ -1540,9 +1621,10 @@
     } else if (h === "/commitment-wall") {
       Wall();
     } else if (h === "/adminganteng") {
-      Admin();
+      requireAdminAuth(Admin);
     } else if (h.indexOf("/adminganteng/") === 0) {
-      AdminDetail(decodeURIComponent(h.slice(14)));
+      var detailId = decodeURIComponent(h.slice(14));
+      requireAdminAuth(function () { AdminDetail(detailId); });
     } else {
       NotFound();
     }
