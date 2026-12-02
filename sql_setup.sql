@@ -93,7 +93,7 @@ GRANT EXECUTE ON FUNCTION public.get_public_stats() TO anon, authenticated;
 
 -- 6. Kebijakan Akses RLS (Kerahasiaan Data Riset & Akses Peneliti)
 -- Catatan: Buat akun peneliti di Supabase Dashboard -> Authentication -> Users
--- agar dapat login ke halaman /adminganteng.
+-- agar dapat login ke halaman /admin.
 
 -- Participants: publik (anon) hanya boleh mengirim jawaban tes (INSERT);
 -- membaca & menghapus data peserta hanya untuk peneliti terautentikasi.

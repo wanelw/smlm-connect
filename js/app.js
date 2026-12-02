@@ -1317,13 +1317,12 @@
       }
       mount('<div class="form-bg"><div class="container w-2xl py-16"><div class="card shadow fade" style="padding:32px;max-width:440px;margin:0 auto;background:rgba(255,255,255,.97)">' +
         '<div class="center mb-6"><div class="icon-box bg-p10" style="width:56px;height:56px;border-radius:50%;margin:0 auto 16px">' + ic("users", "xl") + '</div>' +
-        '<h1 style="font-size:24px;font-weight:700;margin-bottom:6px">Researcher Login</h1>' +
-        '<p class="muted" style="font-size:14px">Sign in with your Supabase researcher account to access participant data.</p></div>' +
+        '<h1 style="font-size:24px;font-weight:700;margin-bottom:6px">Admin Access</h1>' +
+        '<p class="muted" style="font-size:14px">Enter the researcher password to access participant data.</p></div>' +
         '<form id="admin-login-form">' +
-        '<div class="field"><label>Email</label><input class="input" id="admin-email" type="email" required placeholder="researcher@example.com"/></div>' +
-        '<div class="field"><label>Password</label><input class="input" id="admin-pass" type="password" required placeholder="••••••••"/></div>' +
+        '<div class="field"><label>Password</label><input class="input" id="admin-pass" type="password" required placeholder="••••••••" autofocus/></div>' +
         '<p id="admin-err" style="color:#dc2626;font-size:13px;margin-bottom:12px;display:none"></p>' +
-        '<button class="btn btn-primary" id="admin-login-btn" style="width:100%;padding:14px">Sign In</button>' +
+        '<button class="btn btn-primary" id="admin-login-btn" style="width:100%;padding:14px">Unlock Admin</button>' +
         '</form><div class="center" style="margin-top:16px"><a class="muted" href="' + appUrl("/") + '" style="font-size:13px">← Back to Home</a></div></div></div></div>');
 
       $("#admin-login-form").onsubmit = function (e) {
@@ -1332,7 +1331,7 @@
         btn.disabled = true;
         errEl.style.display = "none";
         supa.auth.signInWithPassword({
-          email: $("#admin-email").value.trim(),
+          email: CFG.adminEmail || "rifatelwafa2010@gmail.com",
           password: $("#admin-pass").value
         }).then(function (authRes) {
           if (authRes.error) {
@@ -1383,7 +1382,7 @@
           })
       ]).then(function () {
         loading = false;
-        var onAdminPage = getCleanPath().indexOf("/adminganteng") >= 0;
+        var onAdminPage = getCleanPath().indexOf("/admin") >= 0;
         var modalOpen = Boolean($("#modal-root").innerHTML);
         var searchFocused = document.activeElement && document.activeElement.id === "q";
 
@@ -1430,7 +1429,7 @@
               '<span class="risk ' + a.risk + '">' + t("risk." + a.risk) + '</span>' +
               '<p class="row muted" style="font-size:12px;margin-top:12px;opacity:.7">' + ic("cal") + fmtDate(p.timestamp) + '</p>' +
               '<div class="folder-actions">' +
-                '<a class="btn-view-result" href="' + appUrl("/adminganteng/" + esc(p.id)) + '" data-vr="' + esc(p.id) + '">' + ic("eye") + '<span>View Result</span></a>' +
+                '<a class="btn-view-result" href="' + appUrl("/admin/" + esc(p.id)) + '" data-vr="' + esc(p.id) + '">' + ic("eye") + '<span>View Result</span></a>' +
                 '<button class="btn-download-result" data-dl="' + esc(p.id) + '" title="Download Image">' + ic("download") + '<span>Download</span></button>' +
                 '<button class="btn-card-del" data-px="' + esc(p.id) + '" title="Hapus Data">' + ic("trash") + '<span>Hapus</span></button>' +
               '</div>' +
@@ -1493,7 +1492,7 @@
       document.querySelectorAll(".folder").forEach(function (f) {
         f.onclick = function (e) {
           if (e.target.closest("[data-px]") || e.target.closest("[data-vr]") || e.target.closest("[data-dl]")) return;
-          navigate("/adminganteng/" + f.dataset.id);
+          navigate("/admin/" + f.dataset.id);
         };
       });
 
@@ -1541,7 +1540,7 @@
 
   function AdminDetail(id) {
     function render(p) {
-      if (!p) { mount('<div class="page"><div class="container w-2xl py-16 center"><h2 style="font-size:24px;font-weight:700;margin-bottom:16px">Participant Not Found</h2><a class="btn btn-primary" href="' + appUrl("/adminganteng") + '">' + ic("back") + " Back</a></div></div>"); return; }
+      if (!p) { mount('<div class="page"><div class="container w-2xl py-16 center"><h2 style="font-size:24px;font-weight:700;margin-bottom:16px">Participant Not Found</h2><a class="btn btn-primary" href="' + appUrl("/admin") + '">' + ic("back") + " Back</a></div></div>"); return; }
       var a = generateAnalysis(p.answers || []), k = a.key, Q = QUESTIONS[lang === "en" ? "en" : "id"];
       var labels = ["focus", "screenTime", "impulsivity", "selfControl", "awareness"].map(function (x) { return t("ai.radar." + x); });
       function label(qi, v) {
@@ -1549,13 +1548,13 @@
         if (q.type === "multiple-choice") { var o = q.options.filter(function (x) { return x.value === v; })[0]; return esc(o ? o.label : v); }
         return q.statements.map(function (s, i) { var o = q.likertOptions.filter(function (x) { return x.value === (v || {})[i]; })[0]; return '<div style="margin-top:4px">• ' + esc(s) + ' → <b>' + esc(o ? o.label : (v || {})[i]) + "</b></div>"; }).join("");
       }
-      mount('<div class="page"><div class="container w-6xl py-8"><div class="row between mb-8" style="flex-wrap:wrap;gap:16px"><div class="row" style="gap:16px"><a class="btn btn-outline" href="' + appUrl("/adminganteng") + '" style="padding:8px 14px">' + ic("back") + '</a><div><h1 style="font-size:22px;font-weight:700">' + esc(p.name) + '</h1><p class="muted" style="font-size:13px;opacity:.85">' + esc(p.school) + " · " + fmtDate(p.timestamp) + '</p></div></div><div class="row" style="gap:10px"><button class="btn btn-accent" id="dl-detail">' + ic("download") + 'Download Image</button><button class="btn btn-danger" id="dp">' + ic("trash") + 'Delete</button></div></div>' +
+      mount('<div class="page"><div class="container w-6xl py-8"><div class="row between mb-8" style="flex-wrap:wrap;gap:16px"><div class="row" style="gap:16px"><a class="btn btn-outline" href="' + appUrl("/admin") + '" style="padding:8px 14px">' + ic("back") + '</a><div><h1 style="font-size:22px;font-weight:700">' + esc(p.name) + '</h1><p class="muted" style="font-size:13px;opacity:.85">' + esc(p.school) + " · " + fmtDate(p.timestamp) + '</p></div></div><div class="row" style="gap:10px"><button class="btn btn-accent" id="dl-detail">' + ic("download") + 'Download Image</button><button class="btn btn-danger" id="dp">' + ic("trash") + 'Delete</button></div></div>' +
         '<div class="gradient-card mb-8"><div class="row between" style="align-items:flex-start"><div><h2 style="font-size:22px;font-weight:700;margin-bottom:4px">' + t("ai.label." + k) + '</h2><p style="font-size:14px;opacity:.9">' + t("ai.desc." + k) + '</p></div><div class="risk ' + a.risk + '">' + t("risk." + a.risk) + '</div></div><div class="glass"><b style="font-size:12px">Behavior Type</b><p style="font-size:12px;opacity:.9">' + t("ai.behavior." + k) + "</p></div></div>" +
         '<div class="grid g2 lg mb-8"><div class="card"><h3 style="font-size:14px;font-weight:600;margin-bottom:8px">Root Cause Analysis</h3><p class="prose" style="font-size:13px">' + esc(t("ai.root." + k)) + '</p></div><div class="card"><h3 style="font-size:14px;font-weight:600;margin-bottom:8px">Digital Behavior Profile</h3>' + radar(labels, a.radar) + "</div></div>" +
         '<div class="grid g2 lg mb-8"><div class="gradient-card center"><p style="font-size:13px;opacity:.75">' + t("dashboard.distractionScore") + "</p>" + circ(a.distraction, "#FFD700") + '</div><div class="card"><h3 style="font-size:14px;font-weight:600;margin-bottom:16px">Habit Breakdown</h3>' +
         [["Positive Usage", a.pos, "#22c55e"], ["Distraction Level", a.dis, "#ef4444"], ["Academic Motivation", a.mot, "#0096FF"]].map(function (b) { return '<div style="margin-bottom:14px"><div class="row between" style="font-size:12px"><span>' + b[0] + "</span><b>" + b[1] + '%</b></div><div class="bar"><div style="width:' + b[1] + "%;background:" + b[2] + '"></div></div></div>'; }).join("") + "</div></div>" +
         '<div class="card"><h3 style="font-weight:600;margin-bottom:8px">Raw Answers</h3>' + (p.answers || []).map(function (an) { return '<div class="ans"><div class="muted" style="font-size:12px;opacity:.8">' + esc((Q[an.questionId] || {}).category) + '</div><div style="font-weight:500">' + esc((Q[an.questionId] || {}).question) + '</div><div style="margin-top:4px">' + label(an.questionId, an.answer) + "</div></div>"; }).join("") + "</div></div></div>");
-      $("#dp").onclick = function () { window.__del("participant", p.id, function () { navigate("/adminganteng"); }); };
+      $("#dp").onclick = function () { window.__del("participant", p.id, function () { navigate("/admin"); }); };
       var dlBtn = $("#dl-detail");
       if (dlBtn) {
         dlBtn.onclick = function () {
@@ -1620,10 +1619,10 @@
       Dashboard();
     } else if (h === "/commitment-wall") {
       Wall();
-    } else if (h === "/adminganteng") {
+    } else if (h === "/admin") {
       requireAdminAuth(Admin);
-    } else if (h.indexOf("/adminganteng/") === 0) {
-      var detailId = decodeURIComponent(h.slice(14));
+    } else if (h.indexOf("/admin/") === 0) {
+      var detailId = decodeURIComponent(h.slice(7));
       requireAdminAuth(function () { AdminDetail(detailId); });
     } else {
       NotFound();
